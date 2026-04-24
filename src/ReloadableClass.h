@@ -28,6 +28,7 @@
 #include <fstream>
 #include <vector>
 #include <filesystem>
+#include <atomic>
 namespace fs = std::filesystem;
 
 template <class T>
@@ -87,7 +88,7 @@ public:
 	}
 
 	void precompileHeader(const std::string &headerToPrecompile) {
-		std::string cmd = "g++ -std=c++11 -x c++-header -stdlib=libc++ "
+		std::string cmd = "g++ -std=c++17 -x c++-header -stdlib=libc++ "
 						  + liveCodeUtils::includeListToCFlags(includePaths) + " " + headerToPrecompile;
 		printf("Precompiling headers: %s\n", cmd.c_str());
 		liveCodeUtils::execute(cmd);
@@ -101,7 +102,13 @@ private:
 
 		std::string dylibPath = cc();
 		if (dylibPath != "") {
-			auto *obj = loadDylib(dylibPath);
+			// Use a monotonic counter for uniqueness — timestamps have 1-second
+			// granularity and cause cache hits if two reloads fall in the same second.
+			static std::atomic<int> loadCount { 0 };
+			std::string uniquePath = dylibPath.substr(0, dylibPath.size() - 6)
+				+ "_" + std::to_string(loadCount++) + ".dylib";
+			fs::copy_file(dylibPath, uniquePath, fs::copy_options::overwrite_existing);
+			auto *obj = loadDylib(uniquePath);
 			if (obj != nullptr) {
 				printf(
 					"\xE2\x9C\x85\xE2\x9C\x85\xE2\x9C\x85 Success loading \xE2\x9C\x85\xE2\x9C\x85\xE2\x9C\x85\n");
@@ -147,8 +154,10 @@ private:
 #ifdef __APPLE__
 		cppFlags += " -stdlib=libc++ ";
 #endif
-		std::string cmd = "g++ -g -std=c++11 " + cppFlags + " " + prefixHeaderFlag
-						  + " -Wno-deprecated-declarations -c " + cppFile + " -o " + objFile + " " + includes;
+		std::string cmd = "g++ -g -std=c++17 " + cppFlags + " " + prefixHeaderFlag
+						  + " -Wno-deprecated-declarations -DDEBUG=1 -D_DEBUG=1"
+						  " -fvisibility=hidden -fvisibility-inlines-hidden"
+						  " -c " + cppFile + " -o " + objFile + " " + includes;
 
 		int exitCode	= 0;
 		std::string res = liveCodeUtils::execute(cmd, &exitCode);
@@ -175,7 +184,7 @@ private:
 
 		outFile << "#include \"" + objName + ".h\"\n\n";
 		outFile << "extern \"C\" {\n\n";
-		outFile << "\n\nvoid *getPluginPtr() {return new " + objName + "(); };\n\n";
+		outFile << "\n\n__attribute__((visibility(\"default\"))) void *getPluginPtr() {return new " + objName + "(); };\n\n";
 		if (cppFile != "") {
 			// include the contents of the cpp file if it exists
 			std::ifstream inFile(cppFile);
