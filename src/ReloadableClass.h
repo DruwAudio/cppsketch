@@ -154,9 +154,20 @@ private:
 #ifdef __APPLE__
 		cppFlags += " -stdlib=libc++ ";
 #endif
+		// Mirror the host executable's debug/release state into the dylib.
+		// JUCE (and other libraries) bake compile-time-conditional members
+		// into class layouts; a debug dylib loaded into a release host (or
+		// vice versa) corrupts memory and trips the JUCE sentinel symbols.
+		// Since this header is instantiated in the host translation unit,
+		// NDEBUG here reflects the host's build mode.
+#ifdef NDEBUG
+		const char *hostBuildFlags = " -DNDEBUG";
+#else
+		const char *hostBuildFlags = " -DDEBUG=1 -D_DEBUG=1";
+#endif
 		std::string cmd = "g++ -g -std=c++17 " + cppFlags + " " + prefixHeaderFlag
-						  + " -Wno-deprecated-declarations -DDEBUG=1 -D_DEBUG=1"
-						  " -fvisibility=hidden -fvisibility-inlines-hidden"
+						  + " -Wno-deprecated-declarations" + hostBuildFlags
+						  + " -fvisibility=hidden -fvisibility-inlines-hidden"
 						  " -c " + cppFile + " -o " + objFile + " " + includes;
 
 		int exitCode	= 0;
