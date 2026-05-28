@@ -87,7 +87,8 @@ public:
 	}
 
 	void precompileHeader(const std::string &headerToPrecompile) {
-		std::string cmd = "g++ -std=c++11 -x c++-header -stdlib=libc++ "
+		// vrac: bumped to C++17 so JUCE's std::is_floating_point_v compiles.
+		std::string cmd = "g++ -std=c++17 -x c++-header -stdlib=libc++ "
 						  + liveCodeUtils::includeListToCFlags(includePaths) + " " + headerToPrecompile;
 		printf("Precompiling headers: %s\n", cmd.c_str());
 		liveCodeUtils::execute(cmd);
@@ -133,7 +134,14 @@ private:
 		std::string objectName = getObjectName(path);
 		std::string objFile	   = "/tmp/" + objectName + ".o";
 		std::string cppFile	   = "/tmp/" + objectName + ".cpp";
-		std::string dylibPath  = "/tmp/" + objectName + ".dylib";
+
+		// vrac: macOS dlopen caches images by path — reusing /tmp/<name>.dylib
+		// across reloads returns the previously loaded image even after dlclose.
+		// Suffix with a monotonic counter so each reload gets a fresh path.
+		static int reloadCounter = 0;
+		std::string dylibPath  = "/tmp/" + objectName + "_" +
+		                         std::to_string (++reloadCounter) + ".dylib";
+
 		makeCppFile(cppFile, objectName);
 
 		std::string includes = getAllIncludes();
@@ -147,7 +155,8 @@ private:
 #ifdef __APPLE__
 		cppFlags += " -stdlib=libc++ ";
 #endif
-		std::string cmd = "g++ -g -std=c++11 " + cppFlags + " " + prefixHeaderFlag
+		// vrac: bumped to C++17 so JUCE compiles in the hot-reload path.
+		std::string cmd = "g++ -g -std=c++17 " + cppFlags + " " + prefixHeaderFlag
 						  + " -Wno-deprecated-declarations -c " + cppFile + " -o " + objFile + " " + includes;
 
 		int exitCode	= 0;
